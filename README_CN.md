@@ -1,6 +1,6 @@
 # @electerm/ssh2
 
-[English](README.md) | [中文](README_CN.md)
+[English](README.md) | [中文](README_CN.md) · [Electerm 文档](https://docs.electerm.org)
 
 > [ssh2](https://github.com/mscdex/ssh2) 的分支 —— 纯 JavaScript 实现的 SSH2 客户端与服务端模块，适用于 Node.js。
 
