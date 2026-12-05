@@ -1,6 +1,6 @@
 # @electerm/ssh2
 
-[English](README.md) | [中文](README_CN.md)
+[English](README.md) | [中文](README_CN.md) · [Electerm documentation](https://docs.electerm.org)
 
 > A fork of [ssh2](https://github.com/mscdex/ssh2) — SSH2 client and server modules written in pure JavaScript for Node.js.
 
