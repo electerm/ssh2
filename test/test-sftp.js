@@ -2,6 +2,8 @@
 
 const assert = require('assert');
 const { constants } = require('fs');
+const { tmpdir } = require('os');
+const { join } = require('path');
 
 const {
   fixture,
@@ -16,11 +18,8 @@ const { OPEN_MODE, SFTP, Stats, STATUS_CODE } = require('../lib/protocol/SFTP.js
 
 const DEBUG = false;
 
-// Drive the client handshake with VERSION and EXTENDED_REPLY packets. The
-// built-in test server does not advertise limits@openssh.com.
-function clientWithLimits(packetLimit, writeLimit) {
-  const channel = { outgoing: { state: 'open', window: 65536, packetSize: 32768 } };
-  const sftp = new SFTP({ _protocol: { channelData() {} } }, channel);
+// The built-in test server does not advertise limits@openssh.com.
+function versionWithLimits() {
   const extension = Buffer.from('limits@openssh.com');
   const version = Buffer.alloc(9 + 4 + extension.length + 4 + 1);
   version.writeUInt32BE(version.length - 4, 0);
@@ -30,7 +29,14 @@ function clientWithLimits(packetLimit, writeLimit) {
   extension.copy(version, 13);
   version.writeUInt32BE(1, 13 + extension.length);
   version[version.length - 1] = 0x31; // extension version "1"
-  sftp.push(version);
+  return version;
+}
+
+function clientWithLimits(packetLimit, writeLimit) {
+  const channel = { outgoing: { state: 'open', window: 65536, packetSize: 32768 } };
+  const sftp = new SFTP({ _protocol: { channelData() {} } }, channel);
+  sftp._init();
+  sftp.push(versionWithLimits());
   const handle = Buffer.alloc(4);
   assert.strictEqual(sftp.getMaxWriteLength(handle), undefined);
   const reply = Buffer.alloc(41); // id 0 and four uint64 limits
@@ -41,6 +47,56 @@ function clientWithLimits(packetLimit, writeLimit) {
   sftp.once('ready', mustCall());
   sftp.push(reply);
   return sftp;
+}
+
+{
+  const outgoing = { id: 42, state: 'open', window: 65536, packetSize: 32768 };
+  const protocol = {
+    channelData: mustNotCall(),
+    channelClose: mustCall((id) => assert.strictEqual(id, outgoing.id)),
+  };
+  const sftp = new SFTP({ _protocol: protocol }, { outgoing });
+  sftp.on('ready', mustNotCall());
+  sftp.on('error', mustCall((err) => {
+    assert.strictEqual(err.level, 'sftp-protocol');
+    assert.strictEqual(err.message, 'Received SFTP VERSION before initialization');
+  }));
+  sftp.push(versionWithLimits());
+}
+
+{
+  const outgoing = { state: 'open', window: 65536, packetSize: 32768 };
+  const sftp = new SFTP({ _protocol: { channelData() {} } }, { outgoing });
+  sftp.on('ready', mustNotCall());
+  sftp.on('end', mustCall());
+  sftp._init();
+  sftp.push(versionWithLimits());
+  sftp.push(null);
+}
+
+{
+  const outgoing = { state: 'open', window: 65536, packetSize: 32768 };
+  const sftp = new SFTP({ _protocol: { channelData() {} } }, { outgoing });
+  const status = Buffer.alloc(21); // STATUS OK without a limits payload
+  status.writeUInt32BE(17);
+  status[4] = 101;
+  sftp.on('ready', mustCall(() => {
+    assert.strictEqual(sftp.getMaxWriteLength(Buffer.alloc(4)), undefined);
+  }));
+  sftp._init();
+  sftp.push(versionWithLimits());
+  sftp.push(status);
+}
+
+{
+  const outgoing = { state: 'open', window: 65536, packetSize: 32768 };
+  const protocol = { channelData() {}, channelClose: mustCall() };
+  const sftp = new SFTP({ _protocol: protocol }, { outgoing });
+  const version = Buffer.from([0, 0, 0, 5, 2, 0, 0, 0, 3]);
+  sftp.on('ready', mustCall(() => sftp.end()));
+  sftp.on('error', mustNotCall());
+  sftp._init();
+  sftp.push(Buffer.concat([version, Buffer.from('starting sftp  \n')]));
 }
 
 {
@@ -84,6 +140,29 @@ setup('close', mustCall((client, server) => {
   }));
   client.close(handle_, mustCall((err) => {
     assert(!err, `Unexpected close() error: ${err}`);
+  }));
+}));
+
+setup('stat completes while the client closes its channel', mustCall((client, server) => {
+  server.on('STAT', mustCall((id) => server.attrs(id, { size: 42 })));
+  client.stat('/file', mustCall((err, stats) => {
+    assert.ifError(err);
+    assert.strictEqual(stats.size, 42);
+  }));
+  client.end();
+  client.stat('/closed', mustCall((err) => {
+    assert(err);
+    assert.strictEqual(err.message, 'SFTP channel is closed');
+  }));
+}));
+
+setup('fastGet reports a closed channel during stat', mustCall((client, server) => {
+  server.on('OPEN', mustCall((id) => server.handle(id, Buffer.from('file'))));
+  server.on('FSTAT', mustCall(() => server.end()));
+  const destination = join(tmpdir(), `ssh2-incomplete-download-${process.pid}`);
+  client.fastGet('/file', destination, mustCall((err) => {
+    assert(err);
+    assert.strictEqual(err.message, 'No response from server');
   }));
 }));
 
