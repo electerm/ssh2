@@ -74,6 +74,20 @@ function clientWithLimits(packetLimit, writeLimit) {
 
 {
   const outgoing = { state: 'open', window: 65536, packetSize: 32768 };
+  const sftp = new SFTP({ _protocol: { channelData() {} } }, { outgoing });
+  const status = Buffer.alloc(21); // STATUS OK without a limits payload
+  status.writeUInt32BE(17);
+  status[4] = 101;
+  sftp.on('ready', mustCall(() => {
+    assert.strictEqual(sftp.getMaxWriteLength(Buffer.alloc(4)), undefined);
+  }));
+  sftp._init();
+  sftp.push(versionWithLimits());
+  sftp.push(status);
+}
+
+{
+  const outgoing = { state: 'open', window: 65536, packetSize: 32768 };
   const protocol = { channelData() {}, channelClose: mustCall() };
   const sftp = new SFTP({ _protocol: protocol }, { outgoing });
   const version = Buffer.from([0, 0, 0, 5, 2, 0, 0, 0, 3]);

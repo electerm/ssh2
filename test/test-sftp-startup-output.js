@@ -3,9 +3,14 @@
 const assert = require('assert');
 const { mustCall, setupSimple } = require('./common.js');
 
-for (const scenario of ['after reply', 'before reply', 'after ready', 'EOF']) {
+for (const scenario of ['after reply', 'before reply', 'after ready',
+                        'malformed directory reply', 'EOF', 'EOF and exit']) {
   const { client, server } = setupSimple(false, `SFTP channel failure: ${scenario}`);
   const echo = 'shell still connected';
+  const hasExitStatus = scenario === 'EOF and exit';
+  const eof = scenario === 'EOF' || hasExitStatus;
+  const malformedDirectory = scenario === 'malformed directory reply';
+  const opened = scenario === 'after ready' || malformedDirectory;
 
   server.on('connection', mustCall((conn) => {
     conn.on('ready', mustCall(() => {
@@ -17,9 +22,27 @@ for (const scenario of ['after reply', 'before reply', 'after ready', 'EOF']) {
         });
         session.on('sftp', (acceptSFTP) => {
           const id = session._chanInfo.outgoing.id;
-          if (scenario === 'EOF') {
-            acceptSFTP();
+          if (eof) {
+            const sftp = acceptSFTP();
             conn._protocol.channelEOF(id);
+            if (hasExitStatus) {
+              conn._protocol.exitStatus(id, 7);
+              sftp.end();
+            }
+            return;
+          }
+          if (malformedDirectory) {
+            const sftp = acceptSFTP();
+            sftp.on('OPENDIR', mustCall((reqID) => {
+              sftp.handle(reqID, Buffer.from('dir'));
+            }));
+            sftp.on('READDIR', mustCall((reqID) => {
+              const reply = Buffer.alloc(9);
+              reply.writeUInt32BE(5);
+              reply[4] = 104; // NAME without its entry count
+              reply.writeUInt32BE(reqID, 5);
+              conn._protocol.channelData(id, reply);
+            }));
             return;
           }
           if (scenario === 'after ready') {
@@ -50,18 +73,30 @@ for (const scenario of ['after reply', 'before reply', 'after ready', 'EOF']) {
         client.end();
       }));
       client.sftp(mustCall((err, sftp) => {
-        if (scenario === 'after ready') {
+        if (opened) {
           assert.ifError(err);
+          let pending = 2;
+          function done() {
+            if (--pending === 0)
+              shell.write(echo);
+          }
+          // The channel must finish closing while the SSH shell is still open.
+          sftp.once('close', mustCall(done));
           // The SFTP object has no error listener. Its callback still settles.
           sftp.readdir('/', mustCall((err) => {
             assert(err);
-            shell.write(echo);
+            assert.strictEqual(err.level, 'sftp-protocol');
+            if (malformedDirectory)
+              assert.strictEqual(err.message, 'Malformed NAME packet');
+            done();
           }));
           return;
         }
         assert(err);
         assert.strictEqual(sftp, undefined);
-        if (scenario === 'EOF') {
+        if (hasExitStatus) {
+          assert.strictEqual(err.code, 7);
+        } else if (eof) {
           assert.strictEqual(err.message, 'Received unexpected SFTP session termination');
         } else {
           assert.strictEqual(err.level, 'sftp-protocol');
