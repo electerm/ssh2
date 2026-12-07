@@ -2,6 +2,8 @@
 
 const assert = require('assert');
 const { constants } = require('fs');
+const { tmpdir } = require('os');
+const { join } = require('path');
 
 const {
   fixture,
@@ -138,6 +140,16 @@ setup('close', mustCall((client, server) => {
   }));
   client.close(handle_, mustCall((err) => {
     assert(!err, `Unexpected close() error: ${err}`);
+  }));
+}));
+
+setup('fastGet reports a closed channel during stat', mustCall((client, server) => {
+  server.on('OPEN', mustCall((id) => server.handle(id, Buffer.from('file'))));
+  server.on('FSTAT', mustCall(() => server.end()));
+  const destination = join(tmpdir(), `ssh2-incomplete-download-${process.pid}`);
+  client.fastGet('/file', destination, mustCall((err) => {
+    assert(err);
+    assert.strictEqual(err.message, 'No response from server');
   }));
 }));
 
