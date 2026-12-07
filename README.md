@@ -46,6 +46,15 @@ client.connect({
 
 Both TCP-level (`SO_KEEPALIVE`) and SSH protocol-level keepalives to reliably detect and clean up dead connections.
 
+### SFTP upload sizing
+
+In the `client.sftp()` callback, call `sftp.getMaxWriteLength(handle)` with the
+`Buffer` returned by `sftp.open()`. It returns the maximum data bytes for a
+single WRITE on that handle, accounting for the server's packet and write
+limits and the packet framing. It returns `undefined` when the server did
+not report a positive write limit through `limits@openssh.com`, or `0` if
+the handle leaves no room for data. Callers can choose a smaller chunk.
+
 ### SFTP Non-UTF8 Encoding Support
 
 Added an `encode` option to handle SFTP file names and shell output in non-UTF8 encodings (e.g. GBK):
