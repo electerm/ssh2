@@ -150,6 +150,10 @@ setup('stat completes while the client closes its channel', mustCall((client, se
     assert.strictEqual(stats.size, 42);
   }));
   client.end();
+  client.stat('/closed', mustCall((err) => {
+    assert(err);
+    assert.strictEqual(err.message, 'SFTP channel is closed');
+  }));
 }));
 
 setup('fastGet reports a closed channel during stat', mustCall((client, server) => {
