@@ -4,7 +4,8 @@ const assert = require('assert');
 const { mustCall, setupSimple } = require('./common.js');
 
 for (const scenario of ['after reply', 'before reply', 'after ready',
-                        'malformed directory reply', 'EOF', 'EOF and exit']) {
+                        'malformed directory reply', 'EOF', 'EOF and exit',
+                        'refused']) {
   const { client, server } = setupSimple(false, `SFTP channel failure: ${scenario}`);
   const echo = 'shell still connected';
   const hasExitStatus = scenario === 'EOF and exit';
@@ -18,9 +19,15 @@ for (const scenario of ['after reply', 'before reply', 'after ready',
         const session = accept();
         session.on('shell', (acceptShell) => {
           const shell = acceptShell();
-          shell.on('data', mustCall((data) => shell.write(data)));
+          shell.on('data', mustCall((data) => {
+            if (scenario === 'refused')
+              assert.strictEqual(conn._chanMgr._count, 1);
+            shell.write(data);
+          }));
         });
-        session.on('sftp', (acceptSFTP) => {
+        session.on('sftp', (acceptSFTP, rejectSFTP) => {
+          if (scenario === 'refused')
+            return rejectSFTP();
           const id = session._chanInfo.outgoing.id;
           if (eof) {
             const sftp = acceptSFTP();
@@ -70,6 +77,8 @@ for (const scenario of ['after reply', 'before reply', 'after ready',
       assert.ifError(err);
       shell.once('data', mustCall((data) => {
         assert.strictEqual(data.toString(), echo);
+        if (scenario === 'refused')
+          assert.strictEqual(client._chanMgr._count, 1);
         client.end();
       }));
       client.sftp(mustCall((err, sftp) => {
@@ -94,7 +103,9 @@ for (const scenario of ['after reply', 'before reply', 'after ready',
         }
         assert(err);
         assert.strictEqual(sftp, undefined);
-        if (hasExitStatus) {
+        if (scenario === 'refused') {
+          assert.strictEqual(err.message, 'Unable to start subsystem: sftp');
+        } else if (hasExitStatus) {
           assert.strictEqual(err.code, 7);
         } else if (eof) {
           assert.strictEqual(err.message, 'Received unexpected SFTP session termination');
