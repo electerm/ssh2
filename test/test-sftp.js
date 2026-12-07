@@ -16,11 +16,8 @@ const { OPEN_MODE, SFTP, Stats, STATUS_CODE } = require('../lib/protocol/SFTP.js
 
 const DEBUG = false;
 
-// Drive the client handshake with VERSION and EXTENDED_REPLY packets. The
-// built-in test server does not advertise limits@openssh.com.
-function clientWithLimits(packetLimit, writeLimit) {
-  const channel = { outgoing: { state: 'open', window: 65536, packetSize: 32768 } };
-  const sftp = new SFTP({ _protocol: { channelData() {} } }, channel);
+// The built-in test server does not advertise limits@openssh.com.
+function versionWithLimits() {
   const extension = Buffer.from('limits@openssh.com');
   const version = Buffer.alloc(9 + 4 + extension.length + 4 + 1);
   version.writeUInt32BE(version.length - 4, 0);
@@ -30,7 +27,14 @@ function clientWithLimits(packetLimit, writeLimit) {
   extension.copy(version, 13);
   version.writeUInt32BE(1, 13 + extension.length);
   version[version.length - 1] = 0x31; // extension version "1"
-  sftp.push(version);
+  return version;
+}
+
+function clientWithLimits(packetLimit, writeLimit) {
+  const channel = { outgoing: { state: 'open', window: 65536, packetSize: 32768 } };
+  const sftp = new SFTP({ _protocol: { channelData() {} } }, channel);
+  sftp._init();
+  sftp.push(versionWithLimits());
   const handle = Buffer.alloc(4);
   assert.strictEqual(sftp.getMaxWriteLength(handle), undefined);
   const reply = Buffer.alloc(41); // id 0 and four uint64 limits
@@ -41,6 +45,42 @@ function clientWithLimits(packetLimit, writeLimit) {
   sftp.once('ready', mustCall());
   sftp.push(reply);
   return sftp;
+}
+
+{
+  const outgoing = { id: 42, state: 'open', window: 65536, packetSize: 32768 };
+  const protocol = {
+    channelData: mustNotCall(),
+    channelClose: mustCall((id) => assert.strictEqual(id, outgoing.id)),
+  };
+  const sftp = new SFTP({ _protocol: protocol }, { outgoing });
+  sftp.on('ready', mustNotCall());
+  sftp.on('error', mustCall((err) => {
+    assert.strictEqual(err.level, 'sftp-protocol');
+    assert.strictEqual(err.message, 'Received SFTP VERSION before initialization');
+  }));
+  sftp.push(versionWithLimits());
+}
+
+{
+  const outgoing = { state: 'open', window: 65536, packetSize: 32768 };
+  const sftp = new SFTP({ _protocol: { channelData() {} } }, { outgoing });
+  sftp.on('ready', mustNotCall());
+  sftp.on('end', mustCall());
+  sftp._init();
+  sftp.push(versionWithLimits());
+  sftp.push(null);
+}
+
+{
+  const outgoing = { state: 'open', window: 65536, packetSize: 32768 };
+  const protocol = { channelData() {}, channelClose: mustCall() };
+  const sftp = new SFTP({ _protocol: protocol }, { outgoing });
+  const version = Buffer.from([0, 0, 0, 5, 2, 0, 0, 0, 3]);
+  sftp.on('ready', mustCall(() => sftp.end()));
+  sftp.on('error', mustNotCall());
+  sftp._init();
+  sftp.push(Buffer.concat([version, Buffer.from('starting sftp  \n')]));
 }
 
 {
