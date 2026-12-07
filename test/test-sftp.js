@@ -143,6 +143,15 @@ setup('close', mustCall((client, server) => {
   }));
 }));
 
+setup('stat completes while the client closes its channel', mustCall((client, server) => {
+  server.on('STAT', mustCall((id) => server.attrs(id, { size: 42 })));
+  client.stat('/file', mustCall((err, stats) => {
+    assert.ifError(err);
+    assert.strictEqual(stats.size, 42);
+  }));
+  client.end();
+}));
+
 setup('fastGet reports a closed channel during stat', mustCall((client, server) => {
   server.on('OPEN', mustCall((id) => server.handle(id, Buffer.from('file'))));
   server.on('FSTAT', mustCall(() => server.end()));

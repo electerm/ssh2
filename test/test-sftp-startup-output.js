@@ -4,12 +4,12 @@ const assert = require('assert');
 const { mustCall, setupSimple } = require('./common.js');
 
 for (const scenario of ['after reply', 'before reply', 'after ready',
-                        'malformed directory reply', 'EOF', 'EOF and exit',
+                        'malformed directory reply', 'EOF and close', 'EOF and exit',
                         'refused']) {
   const { client, server } = setupSimple(false, `SFTP channel failure: ${scenario}`);
   const echo = 'shell still connected';
   const hasExitStatus = scenario === 'EOF and exit';
-  const eof = scenario === 'EOF' || hasExitStatus;
+  const eof = scenario === 'EOF and close' || hasExitStatus;
   const malformedDirectory = scenario === 'malformed directory reply';
   const opened = scenario === 'after ready' || malformedDirectory;
 
@@ -33,7 +33,11 @@ for (const scenario of ['after reply', 'before reply', 'after ready',
             const sftp = acceptSFTP();
             conn._protocol.channelEOF(id);
             if (hasExitStatus) {
-              conn._protocol.exitStatus(id, 7);
+              setTimeout(() => {
+                conn._protocol.exitStatus(id, 7);
+                sftp.end();
+              }, 30);
+            } else {
               sftp.end();
             }
             return;
