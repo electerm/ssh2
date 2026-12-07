@@ -46,6 +46,11 @@ client.connect({
 
 同时支持 TCP 层（`SO_KEEPALIVE`）和 SSH 协议层的 keepalive，可靠地检测并清理失效连接。
 
+### SFTP 上传分块
+
+在 `client.sftp()` 回调中，将 `sftp.open()` 返回的 `Buffer` 句柄传给
+`sftp.getMaxWriteLength(handle)`。返回值是该句柄单次 WRITE 可携带的数据字节上限，已计入服务器的包大小、写入限制及协议头开销。服务器未通过 `limits@openssh.com` 报告正数写入上限时返回 `undefined`。协议头和句柄占满数据包时返回 `0`。调用方也可以选择更小的分块。
+
 ### SFTP 非 UTF8 编码支持
 
 新增 `encode` 选项，可处理非 UTF8 编码（如 GBK）的 SFTP 文件名和 Shell 输出：

@@ -12,9 +12,50 @@ const {
   setupSimple
 } = require('./common.js');
 
-const { OPEN_MODE, Stats, STATUS_CODE } = require('../lib/protocol/SFTP.js');
+const { OPEN_MODE, SFTP, Stats, STATUS_CODE } = require('../lib/protocol/SFTP.js');
 
 const DEBUG = false;
+
+// Drive the client handshake with VERSION and EXTENDED_REPLY packets. The
+// built-in test server does not advertise limits@openssh.com.
+function clientWithLimits(packetLimit, writeLimit) {
+  const channel = { outgoing: { state: 'open', window: 65536, packetSize: 32768 } };
+  const sftp = new SFTP({ _protocol: { channelData() {} } }, channel);
+  const extension = Buffer.from('limits@openssh.com');
+  const version = Buffer.alloc(9 + 4 + extension.length + 4 + 1);
+  version.writeUInt32BE(version.length - 4, 0);
+  version[4] = 2; // VERSION
+  version.writeUInt32BE(3, 5);
+  version.writeUInt32BE(extension.length, 9);
+  extension.copy(version, 13);
+  version.writeUInt32BE(1, 13 + extension.length);
+  version[version.length - 1] = 0x31; // extension version "1"
+  sftp.push(version);
+  const handle = Buffer.alloc(4);
+  assert.strictEqual(sftp.getMaxWriteLength(handle), undefined);
+  const reply = Buffer.alloc(41); // id 0 and four uint64 limits
+  reply.writeUInt32BE(reply.length - 4, 0);
+  reply[4] = 201; // EXTENDED_REPLY
+  reply.writeUInt32BE(packetLimit, 13);
+  reply.writeUInt32BE(writeLimit, 29);
+  sftp.once('ready', mustCall());
+  sftp.push(reply);
+  return sftp;
+}
+
+{
+  const handle = Buffer.alloc(4);
+  assert.strictEqual(clientWithLimits(262144, 131072).getMaxWriteLength(handle),
+                     131072);
+  const packetBound = clientWithLimits(34000, 131072);
+  assert.strictEqual(packetBound.getMaxWriteLength(handle), 33971);
+  assert.strictEqual(packetBound.getMaxWriteLength(Buffer.alloc(16)), 33959);
+  assert.strictEqual(clientWithLimits(0, 131072).getMaxWriteLength(handle),
+                     131072);
+  assert.strictEqual(clientWithLimits(262144, 0).getMaxWriteLength(handle),
+                     undefined);
+  assert.strictEqual(clientWithLimits(29, 131072).getMaxWriteLength(handle), 0);
+}
 
 setup('open', mustCall((client, server) => {
   const path_ = '/tmp/foo.txt';
@@ -130,6 +171,7 @@ setup('write', mustCall((client, server) => {
 }));
 
 setup('write (overflow)', mustCall((client, server) => {
+  assert.strictEqual(client.getMaxWriteLength(Buffer.alloc(4)), undefined);
   const maxChunk = client._maxWriteLen;
   const handle_ = Buffer.from('node.js');
   const buf = Buffer.allocUnsafe(3 * maxChunk);
