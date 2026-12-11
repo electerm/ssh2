@@ -1,0 +1,2 @@
+bin/build-sntrup761.sh text eol=lf
+lib/protocol/sntrup761.wasm binary

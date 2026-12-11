@@ -16,6 +16,14 @@ npm i @electerm/ssh2
 
 在原版 `ssh2` 基础上，本分支新增了以下特性：
 
+### 混合后量子密钥交换
+
+运行环境提供原生 ML-KEM-768 和 X25519 时，客户端与服务端优先使用
+`mlkem768x25519-sha256`。通过 X25519 和随包提供的 OpenSSH SNTRUP761
+WebAssembly 实现，也支持 `sntrup761x25519-sha512` 及其别名
+`sntrup761x25519-sha512@openssh.com`。默认列表将传统算法排在这些算法之后。
+可用 `algorithms.kex` 自定义优先顺序。
+
 ### SM2 / SM3 / SM4（国密算法）支持
 
 完整支持国密标准（GM/T），无需原生编译，纯 JavaScript 实现：
