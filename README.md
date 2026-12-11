@@ -16,6 +16,14 @@ npm i @electerm/ssh2
 
 Built on top of the original `ssh2`, this fork adds the following features:
 
+### Hybrid post-quantum key exchange
+
+Clients and servers prefer `mlkem768x25519-sha256` when the runtime provides
+native ML-KEM-768 and X25519. They also support `sntrup761x25519-sha512` and
+`sntrup761x25519-sha512@openssh.com` using X25519 and a bundled WebAssembly
+build of OpenSSH's SNTRUP761. Classical algorithms follow in the default offer.
+Use `algorithms.kex` to override the preference order.
+
 ### SM2 / SM3 / SM4 (Chinese National Crypto) Support
 
 Full support for Chinese national cryptographic standards (GM/T), with no native compilation required (pure JavaScript):

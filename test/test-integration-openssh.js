@@ -69,8 +69,16 @@ const opensshMajorVer = parseInt(opensshVer.split('.')[0], 10);
 const opensshSupportsDss = opensshMajorVer < 10;
 
 
+const opensshKex = spawnSync(opensshPath, ['-Q', 'kex'], SPAWN_OPTS);
+const peerKex = opensshKex.status === 0
+                ? opensshKex.stdout.toString().trim().split(/\s+/) : [];
+const hybridCases = [...require('../lib/protocol/hybrid-kem.js').keys()]
+  .filter((name) => peerKex.includes(name))
+  .map((kex) => ({ desc: kex, clientKey: fixtureKey('id_rsa'), kex }));
+
 // Key-based authentication
 [
+  ...hybridCases,
   { desc: 'RSA user key (old OpenSSH)',
     clientKey: fixtureKey('id_rsa') },
   { desc: 'RSA user key (new OpenSSH)',
@@ -81,7 +89,7 @@ const opensshSupportsDss = opensshMajorVer < 10;
   { desc: 'ECDSA user key',
     clientKey: fixtureKey('id_ecdsa') },
 ].forEach((test) => {
-  const { desc, clientKey, requiresDss } = test;
+  const { desc, clientKey, requiresDss, kex } = test;
   if (requiresDss && !opensshSupportsDss) {
     console.log(`  Skipping "${desc}" (OpenSSH ${opensshVer} removed DSS/DSA support)`);
     return;
@@ -93,6 +101,7 @@ const opensshSupportsDss = opensshMajorVer < 10;
       client: {
         username,
         privateKeyPath: clientKey.fullPath,
+        kex,
       },
       server: { hostKeys: [ fixture('ssh_host_rsa_key') ] },
       debug,
@@ -100,6 +109,11 @@ const opensshSupportsDss = opensshMajorVer < 10;
   );
 
   server.on('connection', mustCall((conn) => {
+    if (kex) {
+      conn.on('handshake', mustCall((info) => {
+        assert.strictEqual(info.kex, kex);
+      }));
+    }
     let authAttempt = 0;
     conn.on('authentication', mustCallAtLeast((ctx) => {
       assert(ctx.username === username,
@@ -446,6 +460,8 @@ function setup(title, configs) {
         '-o', 'PreferredAuthentications=publickey'
       ];
 
+      if (clientCfg.kex)
+        args.push('-o', `KexAlgorithms=${clientCfg.kex}`);
       if (clientCfg.privateKeyPath)
         args.push('-o', `IdentityFile=${clientCfg.privateKeyPath}`);
 
