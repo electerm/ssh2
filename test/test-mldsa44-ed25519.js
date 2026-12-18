@@ -4,7 +4,9 @@ const assert = require('assert');
 const { spawnSync } = require('child_process');
 const crypto = require('crypto');
 
-const { utils: { generateKeyPair, generateKeyPairSync, parseKey } } = require('..');
+const {
+  BaseAgent, Client, utils: { generateKeyPair, generateKeyPairSync, parseKey },
+} = require('..');
 const { DEFAULT_SERVER_HOST_KEY } = require('../lib/protocol/constants.js');
 const { mustCall, setup } = require('./common.js');
 
@@ -92,24 +94,88 @@ for (const type of types) {
     assert.strictEqual(parseKey(keys.public).verify(data, key.sign(data)), true);
   }));
 
-  const { client, server } = setup(type, {
-    client: { username: 'test', privateKey: pair.private },
-    server: { hostKeys: [generateKeyPairSync(name).private] },
+  const host = generateKeyPairSync(name);
+  const certType = type === types[0] ? 'ssh-mldsa44-ed25519-cert'
+                                    : 'ssh-mldsa44-ed25519-cert-v01@openssh.com';
+  const cert = issueCertificate(certType, pub);
+  const text = `${certType} ${cert.toString('base64')} test`;
+  const identity = parseKey(text);
+  assert.strictEqual(identity.type, certType);
+  assert.deepStrictEqual(identity.getPublicSSH(), cert);
+  assert(identity.equals(cert));
+  assert.strictEqual(identity.verify(data, sig), true);
+  assert(parseKey(cert.subarray(0, -1)) instanceof Error);
+  assert(parseKey(issueCertificate(certType, pub, 2)) instanceof Error);
+  assert.throws(() => new Client().connect({
+    username: 'test', privateKey: host.private, certificate: cert,
+  }), /does not match private key/);
+  assert.throws(() => new Client().connect({
+    username: 'test', privateKey: pair.private, certificate: text.replace(certType, type),
+  }), /certificate type does not match/);
+
+  // The agent receives the certificate identity, while the signature inside
+  // USERAUTH_REQUEST must use the raw algorithm name.
+  const agent = new BaseAgent();
+  agent.getIdentities = mustCall(cb => cb(null, [cert]));
+  agent.sign = mustCall((key, input, opts, cb) => {
+    assert.deepStrictEqual(key.getPublicSSH(), cert);
+    cb(null, priv.sign(input));
   });
-  client.on('handshake', mustCall(info => {
-    assert.strictEqual(info.serverHostKey, type);
-  }));
-  server.on('connection', mustCall(conn => {
-    conn.on('authentication', mustCall(ctx => {
-      if (ctx.method === 'none')
-        return ctx.reject();
-      assert.strictEqual(ctx.method, 'publickey');
-      assert.strictEqual(ctx.key.algo, type);
-      assert.deepStrictEqual(ctx.key.data, blob);
-      if (ctx.signature)
-        assert.strictEqual(pub.verify(ctx.blob, ctx.signature), true);
-      ctx.accept();
-    }, 3));
-    conn.on('ready', mustCall(() => conn.end()));
-  }));
+
+  for (const auth of [
+    { privateKey: pair.private },
+    { privateKey: pair.private, certificate: text },
+    { privateKey: pair.private, certificate: cert },
+    { agent },
+  ]) {
+    const withCert = !!(auth.certificate || auth.agent);
+    const { client, server } = setup(type, {
+      client: { username: 'test', ...auth },
+      server: { hostKeys: [host.private] },
+    });
+    client.on('handshake', mustCall(info => {
+      assert.strictEqual(info.serverHostKey, type);
+    }));
+    server.on('connection', mustCall(conn => {
+      let signed = false;
+      conn.on('authentication', mustCall(ctx => {
+        if (ctx.method === 'none')
+          return ctx.reject();
+        assert.strictEqual(ctx.method, 'publickey');
+        assert.strictEqual(ctx.key.algo, withCert ? certType : type);
+        assert.deepStrictEqual(ctx.key.data, withCert ? cert : blob);
+        if (ctx.signature) {
+          assert.strictEqual(pub.verify(ctx.blob, ctx.signature), true);
+          signed = true;
+        }
+        ctx.accept();
+      }, 3));
+      conn.on('ready', mustCall(() => {
+        assert(signed);
+        conn.end();
+      }));
+    }));
+  }
+}
+
+// Issue a test certificate even on systems without a matching ssh-keygen.
+function issueCertificate(type, subject, kind = 1) {
+  function string(input) {
+    const bytes = Buffer.from(input);
+    const size = Buffer.alloc(4);
+    size.writeUInt32BE(bytes.length, 0);
+    return Buffer.concat([size, bytes]);
+  }
+  const ca = parseKey(generateKeyPairSync('ed25519').private);
+  const body = Buffer.concat([
+    string(type), string(crypto.randomBytes(32)),
+    subject.getPublicSSH().subarray(4 + subject.type.length),
+    Buffer.alloc(8), Buffer.from([0, 0, 0, kind]), // serial, user or host
+    string('id'), string(string('test')),
+    Buffer.alloc(8), Buffer.alloc(8, 0xff), // validity interval
+    string(''), string(''), string(''), // critical options, extensions, reserved
+    string(ca.getPublicSSH()),
+  ]);
+  const signature = Buffer.concat([string(ca.type), string(ca.sign(body))]);
+  return Buffer.concat([body, string(signature)]);
 }

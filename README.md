@@ -63,6 +63,13 @@ client.connect({
 });
 ```
 
+For ML-DSA-44 + Ed25519 user certificates, pass the matching private key
+and `-cert.pub` file as shown above. Both `ssh-mldsa44-ed25519-cert` and
+`ssh-mldsa44-ed25519-cert-v01@openssh.com` work, including certificate
+identities loaded into ssh-agent. On a server, `parseKey(cert).verify()`
+checks the user's signature only. The application must separately check CA
+trust, certificate signature, principals, validity and restrictions.
+
 ### Enhanced Keepalive
 
 Both TCP-level (`SO_KEEPALIVE`) and SSH protocol-level keepalives to reliably detect and clean up dead connections.

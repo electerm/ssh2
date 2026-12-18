@@ -62,6 +62,12 @@ client.connect({
 });
 ```
 
+使用 ML-DSA-44 + Ed25519 用户证书时，按上例传入匹配的私钥和
+`-cert.pub` 文件。支持 `ssh-mldsa44-ed25519-cert` 和
+`ssh-mldsa44-ed25519-cert-v01@openssh.com`，也可使用已加载到 ssh-agent
+的证书身份。在服务端，`parseKey(cert).verify()` 只验证用户的登录签名。
+应用还需单独检查 CA 信任、证书签名、主体、有效期和使用限制。
+
 ### 增强的 Keepalive
 
 同时支持 TCP 层（`SO_KEEPALIVE`）和 SSH 协议层的 keepalive，可靠地检测并清理失效连接。
