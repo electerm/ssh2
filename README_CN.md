@@ -24,6 +24,18 @@ WebAssembly 实现，也支持 `sntrup761x25519-sha512` 及其别名
 `sntrup761x25519-sha512@openssh.com`。默认列表将传统算法排在这些算法之后。
 可用 `algorithms.kex` 自定义优先顺序。
 
+### ML-DSA-44 + Ed25519 混合签名
+
+运行环境原生支持带上下文的 ML-DSA-44 和 Ed25519 时，客户端和服务端可用
+OpenSSH 混合密钥进行用户认证和主机签名。包括 ssh-agent 提供的公钥在内，
+`utils.parseKey()` 会保留密钥原有的算法名。验签时两部分签名都必须有效。
+
+使用 `utils.generateKeyPairSync('mldsa44-ed25519')` 生成适用于 OpenSSH 10.6
+及以上版本的密钥。对于 OpenSSH 10.4 和 10.5 的实验格式，请使用
+`'mldsa44-ed25519@openssh.com'`，并在对端启用该算法。异步接口
+`utils.generateKeyPair()` 支持相同的名称。请选择与对端匹配的格式，
+仅修改公钥文本开头的算法名无法转换密钥。
+
 ### SM2 / SM3 / SM4（国密算法）支持
 
 完整支持国密标准（GM/T），无需原生编译，纯 JavaScript 实现：
@@ -49,6 +61,12 @@ client.connect({
   certificate: fs.readFileSync('/path/to/cert'),  // SSH 证书
 });
 ```
+
+使用 ML-DSA-44 + Ed25519 用户证书时，按上例传入匹配的私钥和
+`-cert.pub` 文件。支持 `ssh-mldsa44-ed25519-cert` 和
+`ssh-mldsa44-ed25519-cert-v01@openssh.com`，也可使用已加载到 ssh-agent
+的证书身份。在服务端，`parseKey(cert).verify()` 只验证用户的登录签名。
+应用还需单独检查 CA 信任、证书签名、主体、有效期和使用限制。
 
 ### 增强的 Keepalive
 

@@ -24,6 +24,19 @@ native ML-KEM-768 and X25519. They also support `sntrup761x25519-sha512` and
 build of OpenSSH's SNTRUP761. Classical algorithms follow in the default offer.
 Use `algorithms.kex` to override the preference order.
 
+### ML-DSA-44 + Ed25519 signatures
+
+With native ML-DSA-44 context support and Ed25519, clients and servers can
+use composite OpenSSH keys for user authentication and host signatures.
+`utils.parseKey()` preserves the wire name, including for agent identities.
+Verification requires both signatures to pass.
+
+Use `utils.generateKeyPairSync('mldsa44-ed25519')` for OpenSSH 10.6 or later.
+For the experimental OpenSSH 10.4/10.5 format, use
+`'mldsa44-ed25519@openssh.com'` and enable the algorithm on the peer.
+The async `utils.generateKeyPair()` accepts the same names. Use a key matching
+the peer's format. Changing the public key's text label alone won't work.
+
 ### SM2 / SM3 / SM4 (Chinese National Crypto) Support
 
 Full support for Chinese national cryptographic standards (GM/T), with no native compilation required (pure JavaScript):
@@ -49,6 +62,13 @@ client.connect({
   certificate: fs.readFileSync('/path/to/cert'),  // SSH certificate
 });
 ```
+
+For ML-DSA-44 + Ed25519 user certificates, pass the matching private key
+and `-cert.pub` file as shown above. Both `ssh-mldsa44-ed25519-cert` and
+`ssh-mldsa44-ed25519-cert-v01@openssh.com` work, including certificate
+identities loaded into ssh-agent. On a server, `parseKey(cert).verify()`
+checks the user's signature only. The application must separately check CA
+trust, certificate signature, principals, validity and restrictions.
 
 ### Enhanced Keepalive
 
