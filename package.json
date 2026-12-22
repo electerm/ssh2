@@ -1,6 +1,6 @@
 {
   "name": "@electerm/ssh2",
-  "version": "1.26.0",
+  "version": "1.26.1",
   "author": "Brian White <mscdex@mscdex.net>",
   "description": "SSH2 client and server modules written in pure JavaScript for node.js",
   "main": "./lib/index.js",
@@ -8,6 +8,7 @@
     "node": ">=10.16.0"
   },
   "dependencies": {
+    "@noble/post-quantum": "0.4.1",
     "asn1": "^0.2.6",
     "bcrypt-pbkdf": "^1.0.2",
     "iconv-lite": "^0.7.2",

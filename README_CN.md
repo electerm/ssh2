@@ -26,9 +26,11 @@ WebAssembly 实现，也支持 `sntrup761x25519-sha512` 及其别名
 
 ### ML-DSA-44 + Ed25519 混合签名
 
-运行环境原生支持带上下文的 ML-DSA-44 和 Ed25519 时，客户端和服务端可用
+运行环境支持 Ed25519 时，客户端和服务端可用
 OpenSSH 混合密钥进行用户认证和主机签名。包括 ssh-agent 提供的公钥在内，
 `utils.parseKey()` 会保留密钥原有的算法名。验签时两部分签名都必须有效。
+如果运行环境（如 Node.js 16）缺少原生 ML-DSA-44 上下文支持，SSH2 会使用
+`@noble/post-quantum` 完成 ML-DSA 运算。
 
 使用 `utils.generateKeyPairSync('mldsa44-ed25519')` 生成适用于 OpenSSH 10.6
 及以上版本的密钥。对于 OpenSSH 10.4 和 10.5 的实验格式，请使用

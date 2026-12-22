@@ -13,35 +13,31 @@ const { mustCall, setup } = require('./common.js');
 const types = ['ssh-mldsa44-ed25519', 'ssh-mldsa44-ed25519@openssh.com'];
 const data = Buffer.from('SSH composite signature test');
 
-// Check support independently, including runtimes that ignore context.
-function available() {
-  try {
-    const { privateKey, publicKey } = crypto.generateKeyPairSync('ml-dsa-44');
-    const sig = crypto.sign(null, data, { key: privateKey, context: data });
-    return !crypto.verify(null, data, publicKey, sig);
-  } catch {
-    return false;
-  }
-}
-
+// Exercise the fallback against the default backend, in both directions.
+const composite = require('../lib/protocol/mldsa44-ed25519.js');
+const seeds = crypto.randomBytes(64);
+const raw = composite.derivePublic(seeds);
+const signature = composite.signer(seeds)(data);
 const restricted = spawnSync(process.execPath, ['-e', `
   const crypto = require('crypto');
   const verify = crypto.verify;
   crypto.verify = (algo, input, key, sig) =>
     verify(algo, input, key.context ? key.key : key, sig);
-  const { DEFAULT_SERVER_HOST_KEY } = require(${JSON.stringify(require.resolve('../lib/protocol/constants.js'))});
-  require('assert')(!DEFAULT_SERVER_HOST_KEY.some(name => name.includes('mldsa')));
-`], { encoding: 'utf8' });
-assert.strictEqual(restricted.status, 0, restricted.stderr);
+  const assert = require('assert');
+  const impl = require(${JSON.stringify(require.resolve('../lib/protocol/mldsa44-ed25519.js'))});
+  const [seeds, data, raw, sig] = JSON.parse(require('fs').readFileSync(0, 'utf8'))
+    .map(value => Buffer.from(value));
+  assert(impl.supported);
+  assert.deepStrictEqual(impl.derivePublic(seeds), raw);
+  assert(impl.verifier(raw)(data, sig));
+  process.stdout.write(impl.signer(seeds)(data));
+`], { input: JSON.stringify([seeds, data, raw, signature]) });
+assert.strictEqual(restricted.status, 0, restricted.stderr.toString());
+assert(composite.verifier(raw)(data, restricted.stdout));
 
-const supported = available();
 for (const type of types) {
-  assert.strictEqual(DEFAULT_SERVER_HOST_KEY.includes(type), supported);
+  assert(DEFAULT_SERVER_HOST_KEY.includes(type));
   const name = type.slice(4);
-  if (!supported) {
-    assert.throws(() => generateKeyPairSync(name), /Unsupported key type/);
-    continue;
-  }
 
   const pair = generateKeyPairSync(name, { comment: 'test user' });
   const priv = parseKey(pair.private);

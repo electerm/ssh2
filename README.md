@@ -26,10 +26,11 @@ Use `algorithms.kex` to override the preference order.
 
 ### ML-DSA-44 + Ed25519 signatures
 
-With native ML-DSA-44 context support and Ed25519, clients and servers can
+On runtimes with Ed25519 support, clients and servers can
 use composite OpenSSH keys for user authentication and host signatures.
 `utils.parseKey()` preserves the wire name, including for agent identities.
-Verification requires both signatures to pass.
+Verification requires both signatures to pass. When native ML-DSA-44 context
+support is missing (e.g. Node.js 16), SSH2 uses `@noble/post-quantum` for ML-DSA.
 
 Use `utils.generateKeyPairSync('mldsa44-ed25519')` for OpenSSH 10.6 or later.
 For the experimental OpenSSH 10.4/10.5 format, use
