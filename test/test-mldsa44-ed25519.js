@@ -7,11 +7,32 @@ const crypto = require('crypto');
 const {
   BaseAgent, Client, utils: { generateKeyPair, generateKeyPairSync, parseKey },
 } = require('..');
-const { DEFAULT_SERVER_HOST_KEY } = require('../lib/protocol/constants.js');
+const { DEFAULT_SERVER_HOST_KEY, eddsaSupported } = require('../lib/protocol/constants.js');
 const { mustCall, setup } = require('./common.js');
 
 const types = ['ssh-mldsa44-ed25519', 'ssh-mldsa44-ed25519@openssh.com'];
 const data = Buffer.from('SSH composite signature test');
+
+// The fallback only supplies ML-DSA. Ed25519 remains mandatory.
+const modulePath = JSON.stringify(require.resolve('../lib/protocol/mldsa44-ed25519.js'));
+const noEd = spawnSync(process.execPath, ['-e', `
+  const crypto = require('crypto');
+  const sign = crypto.sign;
+  crypto.sign = (algo, input, key) => {
+    if (key.asymmetricKeyType === 'ed25519')
+      throw new Error('Ed25519 unavailable');
+    return sign(algo, input, key);
+  };
+  require('assert').strictEqual(require(${modulePath}).supported, false);
+`], { encoding: 'utf8' });
+assert.strictEqual(noEd.status, 0, noEd.stderr);
+if (!eddsaSupported) {
+  for (const type of types) {
+    assert(!DEFAULT_SERVER_HOST_KEY.includes(type));
+    assert.throws(() => generateKeyPairSync(type.slice(4)), /Unsupported key type/);
+  }
+  return;
+}
 
 // Exercise the fallback against the default backend, in both directions.
 const composite = require('../lib/protocol/mldsa44-ed25519.js');
@@ -24,7 +45,8 @@ const restricted = spawnSync(process.execPath, ['-e', `
   crypto.verify = (algo, input, key, sig) =>
     verify(algo, input, key.context ? key.key : key, sig);
   const assert = require('assert');
-  const impl = require(${JSON.stringify(require.resolve('../lib/protocol/mldsa44-ed25519.js'))});
+  const impl = require(${modulePath});
+  assert(require.cache[${JSON.stringify(require.resolve('@noble/post-quantum/ml-dsa'))}]);
   const [seeds, data, raw, sig] = JSON.parse(require('fs').readFileSync(0, 'utf8'))
     .map(value => Buffer.from(value));
   assert(impl.supported);
