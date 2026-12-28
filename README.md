@@ -18,11 +18,14 @@ Built on top of the original `ssh2`, this fork adds the following features:
 
 ### Algorithm negotiation errors
 
-When the client and server have no common algorithm, both sides emit an
-`error` event with a `NegotiationError`. Its `remoteAlgorithms` array contains
-the peer's names for the failed category and direction in wire order.
-Treat these names as untrusted input. The error keeps the existing message,
-`level` of `handshake` and `fatal` flag.
+A client or server connection that detects an algorithm mismatch emits an
+`error` event with a `NegotiationError`. Its `remoteAlgorithms` array lists the
+peer's names for the failed category and direction in wire order. Treat these
+names as untrusted input. The error keeps the existing message, `level` of
+`handshake` and `fatal` flag.
+
+During rekeying the peer may disconnect before sending its proposal. In that
+case the initiator receives the usual disconnect error without a peer list.
 
 ### Hybrid post-quantum key exchange
 

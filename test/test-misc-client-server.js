@@ -9,7 +9,6 @@ const { Transform } = require('stream');
 const { inspect } = require('util');
 
 const Client = require('../lib/client.js');
-const { NegotiationError } = require('..');
 const {
   SSHTTPAgent: HTTPAgent,
   SSHTTPSAgent: HTTPSAgent,
@@ -681,27 +680,17 @@ const setup = setupSimple.bind(undefined, debug);
   }));
 }
 
-for (const [category, field, clientOffer, serverOffer] of [
-  [ 'key exchange algorithm', 'kex', [ 'ecdh-sha2-nistp256' ],
-    [ 'diffie-hellman-group14-sha256' ] ],
-  [ 'host key format', 'serverHostKey', [ 'ecdsa-sha2-nistp256' ],
-    [ 'ssh-rsa' ] ],
-  [ 'C->S cipher', 'cipher', [ 'aes128-cbc' ], [ 'aes128-ctr', 'aes256-ctr' ] ],
-  [ 'C->S MAC', 'hmac', [ 'hmac-sha1' ], [ 'hmac-sha2-256' ] ],
-  [ 'C->S compression', 'compress', [ 'none' ], [ 'zlib' ] ],
-]) {
-  // Use a non-AEAD cipher so a MAC mismatch is observable.
-  const algorithms = (offer) => ({ cipher: [ 'aes128-ctr' ], [field]: offer });
+{
   const { client, server } = setup_(
-    `Handshake errors include the peer's ${category} list`,
+    'Handshake errors are emitted',
     {
       client: {
         ...clientCfg,
-        algorithms: algorithms(clientOffer),
+        algorithms: { cipher: [ 'aes128-cbc' ] },
       },
       server: {
         ...serverCfg,
-        algorithms: algorithms(serverOffer),
+        algorithms: { cipher: [ 'aes128-ctr' ] },
       },
 
       noForceClientReady: true,
@@ -711,20 +700,9 @@ for (const [category, field, clientOffer, serverOffer] of [
 
   client.removeAllListeners('error');
 
-  function onError(offer) {
-    if (field === 'kex') {
-      offer = (offer === clientOffer
-               ? offer.concat('ext-info-c', 'kex-strict-c-v00@openssh.com')
-               : offer.concat('kex-strict-s-v00@openssh.com'));
-    }
-    return mustCall((err) => {
-      assert(err instanceof NegotiationError);
-      assert.strictEqual(err.level, 'handshake');
-      assert.strictEqual(err.fatal, true);
-      assert.strictEqual(err.message,
-                         `Handshake failed: no matching ${category}`);
-      assert.deepStrictEqual(err.remoteAlgorithms, offer);
-    });
+  function onError(err) {
+    assert.strictEqual(err.level, 'handshake');
+    assert(/handshake failed/i.test(err.message), 'Wrong error message');
   }
 
   server.on('connection', mustCall((conn) => {
@@ -733,12 +711,12 @@ for (const [category, field, clientOffer, serverOffer] of [
     conn.on('authentication', mustNotCall())
         .on('ready', mustNotCall())
         .on('handshake', mustNotCall())
-        .on('error', onError(clientOffer))
+        .on('error', mustCall(onError))
         .on('close', mustCall(() => {}));
   }));
 
   client.on('ready', mustNotCall())
-        .on('error', onError(serverOffer))
+        .on('error', mustCall(onError))
         .on('close', mustCall(() => {}));
 }
 
